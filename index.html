@@ -26,14 +26,21 @@ tbody th{font-weight:600;color:#546064;font-size:1.05em}
 td:nth-child(2){font-weight:550}
 td:nth-child(2) [lang=th]{font-weight:400}
 .request,.request [lang=th]{color:var(--accent);font-weight:600}
-.activity+.request{margin-top:11px}
+.activity+.activity,.activity+.request,.request+.request{margin-top:11px}
 .request{font-size:.955em;white-space:pre-line}
-.request.single,.request.single [lang=th]{color:#435459;font-weight:500}
+.section th{background:#f8f2ed;color:var(--accent);text-align:left;padding:10px 18px;font-size:1em}
+.section [lang=th]{font-weight:500;font-size:.95em}
 td:last-child{padding:10px}
 button{font:inherit;cursor:pointer}
 button:focus-visible{outline:3px solid #4586c5;outline-offset:3px}
 .thumb{display:block;border:none;padding:0;background:none;margin:auto;max-width:100%;cursor:zoom-in}
 .thumb img{display:block;max-width:100%;width:auto;height:auto;max-height:155px;object-fit:contain;margin:auto}
+.gallery{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gallery.many{grid-template-columns:repeat(3,minmax(0,1fr))}
+.gallery .thumb{width:100%;font-size:12px;font-weight:600;color:#546064}
+.gallery img{height:90px;width:100%;margin-bottom:2px}
+.gallery.many img{height:70px}
+.group th{font-size:.92em}
 dialog{padding:0;position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;border:none;background:rgba(10,12,13,.96);color:#fff;margin:0}
 dialog::backdrop{background:#0006}
 dialog[open]{display:grid;grid-template-rows:minmax(0,1fr) auto;align-items:center;justify-items:center;padding:20px 12px max(12px,env(safe-area-inset-bottom));gap:10px}
@@ -60,6 +67,11 @@ thead th{font-size:13px;position:static;padding-block:5px}thead th:nth-child(3){
 thead [lang=th]{margin:0;line-height:1.35;font-size:12px}
 thead th:first-child{font-size:12px;padding-inline:1px}thead th:first-child [lang=th]{font-size:11px}
 td:last-child{padding:5px}.thumb img{max-height:205px}
+.group th{font-size:clamp(10px,3vw,14px);padding-inline:1px}
+tr.section{display:block}
+tr.section th{padding:9px 12px;align-items:flex-start}
+.gallery,.gallery.many{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.gallery img,.gallery.many img{height:clamp(46px,15vw,85px)}
 .activity+.request{margin-top:8px}
 }
 @media print{
@@ -124,20 +136,64 @@ function pair(parent,cls,en,th){
   const p=add('div',parent,cls,en);
   if(th)add('span',p,'',th).lang='th';
 }
-photos.forEach((p,i)=>{
-  const row=add('tr',items);
-  add('th',row,'',num(p.num)).scope='row';
-  pair(add('td',row),'date',p.dateEn,p.dateTh);
-  const text=add('td',row);
-  pair(text,'activity',p.activityEn,p.activityTh);
-  pair(text,'request '+p.kind,p.requestEn,p.requestTh);
-  const btn=add('button',add('td',row),'thumb');
+function range(list){
+  return num(list[0].num)+(list.length>1?'–'+num(list[list.length-1].num):'');
+}
+function thumbnail(parent,p,label){
+  const btn=add('button',parent,'thumb');
   btn.type='button';
   btn.setAttribute('aria-label','Enlarge photo '+num(p.num)+' / ขยายภาพ '+num(p.num));
   const img=add('img',btn);
   img.src=p.src;img.alt='Reference photo '+num(p.num)+' / ภาพอ้างอิง '+num(p.num);
-  btn.addEventListener('click',()=>show(i));
-});
+  if(label)add('span',btn,'',num(p.num));
+  btn.addEventListener('click',()=>show(photos.indexOf(p)));
+}
+function dateRow(section,group){
+  const first=group[0],multi=group.length>1;
+  const row=add('tr',section,multi?'group':'');
+  add('th',row,'',range(group)).scope='row';
+  pair(add('td',row),'date',first.dateEn,first.dateTh);
+  const text=add('td',row),activities=new Map(),requests=new Map();
+  for(const p of group){
+    if(p.activityEn){
+      if(!activities.has(p.activityEn))activities.set(p.activityEn,[]);
+      activities.get(p.activityEn).push(p);
+    }
+    const thai=p.requestTh.split('\n');
+    p.requestEn.split('\n').forEach((line,i)=>{
+      if(p.kind==='other'||i>0)requests.set(line,thai[i]);
+    });
+  }
+  for(const list of activities.values()){
+    const prefix=list.length<group.length?range(list)+' · ':'';
+    pair(text,'activity',prefix+list[0].activityEn,prefix+list[0].activityTh);
+  }
+  for(const [en,th] of requests)pair(text,'request',en,th);
+  const cell=add('td',row);
+  const gallery=multi?add('div',cell,group.length>3?'gallery many':'gallery'):cell;
+  group.forEach(p=>thumbnail(gallery,p,multi));
+}
+const sections=[
+  ['single','Original files of the photos shown only','ขอไฟล์ต้นฉบับเฉพาะภาพที่แสดง'],
+  ['album','Full albums · all original photos','ขอไฟล์ภาพต้นฉบับทุกภาพในแต่ละอัลบั้ม'],
+  ['other','Additional request','คำขอเพิ่มเติม']
+];
+for(const [kind,en,th] of sections){
+  const dates=new Map();
+  for(const p of photos){
+    if(p.kind!==kind)continue;
+    const key=p.dateEn==='Unknown'?p.num:p.dateEn;
+    if(!dates.has(key))dates.set(key,[]);
+    dates.get(key).push(p);
+  }
+  if(!dates.size)continue;
+  const section=kind==='single'?items:add('tbody',items.parentNode);
+  const heading=add('th',add('tr',section,'section'));
+  heading.colSpan=4;
+  heading.scope='rowgroup';
+  pair(heading,'',en,th);
+  for(const group of dates.values())dateRow(section,group);
+}
 byId('prev').addEventListener('click',()=>show(current-1));
 byId('next').addEventListener('click',()=>show(current+1));
 byId('close').addEventListener('click',()=>viewer.close());
